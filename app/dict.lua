@@ -190,9 +190,17 @@ end
 
 M.list = nil
 
+function M.unload(d)
+    if d.dz then d.dz.f:close() end
+    if d.file then d.file:close() end
+    d.idx, d.syn, d.dz, d.file, d.plain = nil, nil, nil, nil, nil
+    d.loaded, d.ok = false, nil
+end
+
 -- Find dictionaries: the bundled ones, then Ebook/Dictionaries (any depth up
 -- to 3 folders). Yours come first.
 function M.scan(dirs)
+    for _, d in ipairs(M.list or {}) do M.unload(d) end
     local list = {}
     local seen = {}
     local sysfs = require("sysfs")
@@ -287,11 +295,14 @@ function M.lookup(word, only)
     if word == "" then return {} end
     local results = {}
     for _, d in ipairs(M.list or {}) do
-        -- A damaged dictionary is left out (from then on), not a crash.
-        local ok, err = pcall(M.lookup_in, d, word, only, results)
-        if not ok then
-            print("[dict] " .. d.name .. ": " .. tostring(err))
-            d.loaded, d.ok = true, false
+        if not only or only == d.name or (type(only) == "table" and only[d.name]) then
+            -- A damaged dictionary is left out (from then on), not a crash.
+            local ok, err = pcall(M.lookup_in, d, word, nil, results)
+            if not ok then
+                print("[dict] " .. d.name .. ": " .. tostring(err))
+                M.unload(d)
+                d.loaded, d.ok = true, false
+            end
         end
     end
     return results

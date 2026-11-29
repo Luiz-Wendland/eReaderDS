@@ -811,11 +811,18 @@ the facing page (A for more of a long entry, B to close).
 
 ![Looking up a word, with a highlight above it](docs/screenshots/lookup.png)
 
-English (WordNet) is built in. To add others, copy **StarDict** dictionaries
+English (WordNet) is built in. Open **Settings → Reading & Device → Dictionary
+→ Get More Dictionaries** to download Portuguese (including Brazilian usage)
+or Spanish over Wi-Fi. Tick the dictionaries you want to consult; you can use
+one, several, or none. Only ticked dictionaries are consulted, and definitions
+work offline once installed. The downloadable dictionaries are from
+[koreader-dicts](https://github.com/DanielGregorini/koreader-dicts); each download
+includes its license and attribution.
+
+You can also copy **StarDict** dictionaries
 (the files KOReader uses: `.ifo`, `.idx`, `.dict` or `.dict.dz`, and `.syn`
-if there is one) into `Ebook/Dictionaries`. By default every dictionary with
-the word is shown, yours first; pick a single one in
-**Settings → Reading & Device → Dictionary**.
+if there is one) into `Ebook/Dictionaries` and reopen the app. Your dictionaries
+come first when more than one active dictionary has the word.
 
 ## Fonts
 

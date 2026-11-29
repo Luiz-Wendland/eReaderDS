@@ -156,6 +156,16 @@ Ports/eReaderDS/
   drawn as a strip mesh whose spine end shrinks as it lifts, which gives the
   3D tilt.
 
+## Adding a dictionary download
+
+Add an entry to `app/dictpack.lua` with a display `name`, a unique installation
+`folder`, the StarDict filename `stem`, and a versioned HTTPS `url`, byte
+`size`, and SHA-256 (`sha256sum pack.zip`). The ZIP should contain the
+StarDict files plus `LICENSE` and `ATTRIBUTION` in a folder named after the
+stem; set `archive_dir` if the archive folder uses a different name. Check
+that the dictionary's license permits distribution. The menu and installer
+read the same catalog, so adding a language needs no UI or lookup changes.
+
 ## Source layout
 
 | File | Purpose |
@@ -341,4 +351,3 @@ GET_BOOK_COUNT is answered with the full (brief) metadata of the books it
 keeps in `.ereaderds/calibre.json`; SEND_BOOK is answered with a plain lpath
 ("Title - Author.epub", without Calibre's " (id)") when that name is free.
 Books go to `<books>/Calibre/`, the only place a DELETE_BOOK may remove from.
-

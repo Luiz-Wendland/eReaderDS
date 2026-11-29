@@ -7,7 +7,8 @@ local DEFAULTS = {
     font = "Crimson Pro", font_size = 40, spacing = 0.85, margins = 1, vmargins = 2, justify = true,
     hyphenate = false, -- English books only (the patterns are US English)
     lib_sort = "recent", -- library order: "recent" | "title" | "author" | "series" | "progress"
-    dict = "all",      -- dictionary for look-ups: "all" or a dictionary's name
+    dict = "all",      -- legacy dictionary selection, used until dict_active is set
+    dict_active = "",  -- JSON object of enabled dictionary names
     theme = "Sepia", chrome = true, orient = "left", anim = "flip",
     tap = "next",      -- what a tap on the touchscreen does while reading: "menu" | "next"
     -- status bar

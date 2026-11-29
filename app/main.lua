@@ -808,8 +808,9 @@ function look.find()
         if part:find("%a") then tries[#tries + 1] = part end
     end
     look.results, look.word = {}, look.dict.clean(w.text)
+    local active = look.active()
     for _, t in ipairs(tries) do
-        local r = look.dict.lookup(t, look.only())
+        local r = look.dict.lookup(t, active)
         if #r > 0 then look.results, look.word = r, look.dict.clean(t); break end
     end
     look.page = 1
@@ -874,8 +875,8 @@ function look.layout()
 end
 
 -- Find dictionaries (once): Ebook/Dictionaries first, then the built-in one.
-function look.scan()
-    if look.dict.list then return look.dict.list end
+function look.scan(refresh)
+    if look.dict.list and not refresh then return look.dict.list end
     local dirs = {}
     for _, d in ipairs(Store.book_dirs()) do dirs[#dirs + 1] = d .. "/Dictionaries" end
     -- (On Android the app is packed in its APK: the built-in one is copied out first.)
@@ -884,11 +885,36 @@ function look.scan()
     return look.dict.scan(dirs)
 end
 
--- The dictionary chosen in Settings (nil = all of them).
-function look.only()
-    if S.dict == "all" then return nil end
-    for _, d in ipairs(look.scan()) do if d.name == S.dict then return d.name end end
-    return nil                              -- it's been removed: use all
+-- An explicit selection is a set of names, including an empty set for off.
+-- Until the reader changes it, keep the old All or single-dictionary choice.
+function look.active()
+    if S.dict_active ~= "" then
+        local ok, active = pcall(require("json").decode, S.dict_active)
+        if ok and type(active) == "table" then return active end
+    end
+    local active = {}
+    for _, d in ipairs(look.scan()) do
+        if S.dict ~= "all" and d.name == S.dict then return { [d.name] = true } end
+        active[d.name] = true
+    end
+    return active
+end
+
+function look.save_active(active)
+    S.dict_active = require("json").encode(active)
+    for _, d in ipairs(look.scan()) do
+        if not active[d.name] then look.dict.unload(d) end
+    end
+    Store.save_settings(S)
+end
+
+function look.active_label()
+    local active = look.active()
+    local count, name = 0, nil
+    for _, d in ipairs(look.scan()) do
+        if active[d.name] then count, name = count + 1, d.name end
+    end
+    return count == 0 and "Off" or (count == 1 and name or (count .. " active"))
 end
 
 function look.open(word)
@@ -2761,6 +2787,10 @@ end
 
 local function close_sub()
     if menu.page == "server" then app.server_close() return end       -- a page of KOReader Sync
+    if menu.page == "dictionaries" then
+        menu.page, menu.sel, menu.top = "more", look.parent_row or 1, nil
+        return
+    end
     menu.page = "main"; menu.sel = menu.parent_row or 1; menu.top = nil
 end
 
@@ -3783,6 +3813,76 @@ function app.about_items()
     )
 end
 
+function look.download(pack)
+    if look.download_progress then return end
+    if not shop.online(true) then app.toast("Not connected to Wi-Fi"); return end
+    local books = Store.book_dirs()[1]
+    if not books then app.toast("There's no books folder"); return end
+    local archive = books .. "/." .. pack.folder .. ".zip"
+    look.download_progress = 0
+    shop.net_job({ kind = "download", url = pack.url, dest = archive, size = pack.size }, function(msg)
+        if msg.kind == "progress" then
+            look.download_progress = math.min(100, math.floor(100 * msg.got / pack.size))
+        else
+            look.download_progress = nil
+            if msg.kind == "done" then
+                local active = look.active()
+                local ok, err = pcall(require("dictpack").install, pack, archive, books)
+                os.remove(archive)
+                if ok then
+                    local old = look.scan()
+                    local previous = menu.page == "dictionaries" and old[menu.sel]
+                    local focus = previous and previous.name or pack.name
+                    local installed = look.scan(true)
+                    look.save_active(active)
+                    if app.mode == "menu" and menu.page == "dictionaries" then
+                        for i, d in ipairs(installed) do
+                            if d.name == focus then menu.sel = i; menu.top = nil; break end
+                        end
+                    end
+                    app.toast(pack.name .. " is ready. Tick it to use it.", 3)
+                else
+                    print("[dictionary] " .. tostring(err))
+                    app.toast("Couldn't install " .. pack.name, 3)
+                end
+            else
+                os.remove(archive)
+                app.toast("Couldn't download " .. pack.name .. "\n" .. app.update_error(msg.message), 3)
+            end
+        end
+        redraw()
+    end)
+end
+
+function look.get_more()
+    local installed, options = {}, {}
+    for _, d in ipairs(look.scan()) do installed[d.name] = true end
+    for _, pack in ipairs(require("dictpack").catalog) do
+        if not installed[pack.name] then
+            options[#options + 1] = { pack.name .. " — Download", function() look.download(pack) end }
+        end
+    end
+    if #options == 0 then app.toast("All available dictionaries are installed"); return end
+    app.choose({ title = "Get More Dictionaries", options = options })
+end
+
+function look.menu_items()
+    local active = look.active()
+    local rows = {}
+    for _, d in ipairs(look.scan()) do
+        rows[#rows + 1] = { label = d.name, checked = not not active[d.name], act = function()
+            local selected = look.active()
+            selected[d.name] = not selected[d.name] or nil
+            look.save_active(selected)
+        end }
+    end
+    local progress = look.download_progress
+    rows[#rows + 1] = { label = "Get More Dictionaries", value = progress and (progress .. "%") or "›",
+        act = function() if not look.download_progress then look.get_more() end end }
+    rows[#rows + 1] = { label = "Back", act = close_sub }
+    return rows
+end
+
 -- Reading & Device: page turns, look up, the lid and the time zone.
 local function more_items()
     return join(
@@ -3805,10 +3905,9 @@ local function more_items()
             end },
         }),
         section("Look up", {
-            { label = "Dictionary", value = look.only() or "All", adjust = function(d)
-                local names = { "all" }
-                for _, x in ipairs(look.scan()) do names[#names + 1] = x.name end
-                S.dict = cycle(names, look.only() or "all", d)
+            { label = "Dictionary", value = look.active_label(), opens = true, act = function()
+                look.parent_row = menu.sel
+                menu.page, menu.sel, menu.top = "dictionaries", 1, nil
             end },
         }),
         section("Device", app.device_rows()),
@@ -3829,6 +3928,7 @@ end
 local function menu_items()
     if menu.page == "status" then return status_items() end
     if menu.page == "more" then return more_items() end
+    if menu.page == "dictionaries" then return look.menu_items() end
     if menu.page == "backup" then return app.backup_items(section, join, close_sub) end
     if menu.page == "night" then return app.night_items() end
     if menu.page == "about" then return app.about_items() end
@@ -6432,7 +6532,7 @@ local function draw_menu_panel(side)
     local x, w = m.inner, PAGE_W - m.outer - m.inner
     love.graphics.setFont(ui.title)
     color(th.fg)
-    love.graphics.print(({ status = "Status Bar", more = "Reading & Device", night = "Night Mode",
+    love.graphics.print(({ status = "Status Bar", more = "Reading & Device", dictionaries = "Dictionary", night = "Night Mode",
         about = "Help & About", sync = "KOReader Sync", server = "Sync Server",
         backup = "Back Up & Restore" })[menu.page] or "Settings", x, 60)
     if menu.page == "main" then
@@ -6483,7 +6583,7 @@ local function draw_menu_panel(side)
             color(th.fg)
             local ty = centered_y(F, FS, ry, row_h - 4)
             if it.bold then love.graphics.setFont(FB) end
-            love.graphics.print(it.label, rx, ty)
+            love.graphics.print(it.checked == nil and it.label or fit_text(F, it.label, rw - 44), rx, ty)
             love.graphics.setFont(F)
             local vf = it.value_font
             if vf and it.value and it.value ~= "" and vf:hasGlyphs(it.value) then
@@ -6499,6 +6599,14 @@ local function draw_menu_panel(side)
                 love.graphics.setFont(vf)
                 love.graphics.print(name, right - cw - nw, centered_y(vf, FS, ry, row_h - 4))
                 love.graphics.setFont(F)
+            elseif it.checked ~= nil then
+                local size = 25
+                local bx, by = rx + rw - size, ry + math.floor((row_h - 4 - size) / 2)
+                love.graphics.setLineWidth(2)
+                love.graphics.rectangle("line", bx, by, size, size, 4, 4)
+                if it.checked then
+                    love.graphics.line(bx + 5, by + 13, bx + 10, by + 18, bx + 20, by + 7)
+                end
             elseif it.value_bold then
                 -- A word in bold, then the › of a row that opens a page ("Update ›").
                 local tail = "  ›"
@@ -6524,7 +6632,11 @@ local function draw_menu_panel(side)
     end
     love.graphics.setFont(ui.small)
     color(th.dim)
-    app.hints(x, nil, { "A", "select", "‹ ›", "change", "B", "back" })
+    if menu.page == "dictionaries" then
+        app.hints(x, nil, { "A", "select", "B", "back" })
+    else
+        app.hints(x, nil, { "A", "select", "‹ ›", "change", "B", "back" })
+    end
 end
 
 -- Box around the selected note number.
@@ -6585,9 +6697,12 @@ function look.draw_panel(side)
     if #look.results == 0 then
         love.graphics.setFont(ui.font)
         color(th.dim)
-        local msg = #(look.dict.list or {}) == 0
-            and ("No dictionary found. Put StarDict dictionaries in " .. Store.books_folder() .. "/Dictionaries.")
-            or ("No entry for “" .. look.word .. "”.")
+        local msg = "No entry for “" .. look.word .. "”."
+        if #(look.dict.list or {}) == 0 then
+            msg = "No dictionary found. Put StarDict dictionaries in " .. Store.books_folder() .. "/Dictionaries."
+        elseif look.active_label() == "Off" then
+            msg = "No active dictionary. Choose one in Settings → Reading & Device → Dictionary."
+        end
         love.graphics.printf(msg, ox, top + 60, w, "left")
     else
         pages = look.layout()
