@@ -1,4 +1,6 @@
 -- Optional StarDict downloads. Each archive is pinned to a release and digest.
+local ffi = require("ffi")
+ffi.cdef("intptr_t readlink(const char *path, char *buf, size_t size);")
 local M = {}
 
 M.catalog = {
@@ -21,6 +23,8 @@ function M.directory(pack, books)
 end
 
 local function pack_files(pack, dir)
+    -- Do not follow a manually created link when cleaning up downloaded files.
+    assert(ffi.C.readlink(dir, ffi.new("char[1]"), 1) < 0, "dictionary folder is a symbolic link")
     local allowed = { LICENSE = true, ATTRIBUTION = true }
     for _, suffix in ipairs({ ".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".syn" }) do
         allowed[pack.stem .. suffix] = true
