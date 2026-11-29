@@ -817,6 +817,16 @@ function look.find()
     look.pages = nil
 end
 
+-- The panel can name its source when every result came from one dictionary.
+function look.source()
+    local first = look.results[1]
+    if not first then return nil end
+    for _, r in ipairs(look.results) do
+        if r.dict ~= first.dict then return nil end
+    end
+    return first.dict
+end
+
 -- Definitions laid out as pages, in a slightly smaller size of the reading font.
 function look.layout()
     if look.pages then return look.pages end
@@ -828,10 +838,13 @@ function look.layout()
         look.fonts_key = S.font .. size
     end
     local blocks = {}
+    local multiple_sources = not look.source()
     for _, r in ipairs(look.results) do
-        local off = #blocks
-        blocks[#blocks + 1] = { kind = "text", heading = 1, off = 0,
-            runs = { { text = r.word, i = false, b = true, off = 0 } } }
+        local runs = { { text = r.word, i = false, b = true, off = 0 } }
+        if multiple_sources then
+            runs[#runs + 1] = { text = " — " .. r.dict, i = true, off = 0 }
+        end
+        blocks[#blocks + 1] = { kind = "text", heading = 1, off = 0, runs = runs }
         local body
         -- Symbols the reading fonts lack (small squares used as bullets).
         local text = r.text:gsub("\226\150[\170\171\160\161]", "•")
@@ -3854,11 +3867,44 @@ function look.download(pack)
     end)
 end
 
+function look.remove(pack, d, books)
+    app.ask({ question = "Remove " .. pack.name .. "?",
+        detail = "You can download it again from Get More Dictionaries.", yes = "Remove", no = "Cancel",
+        on_yes = function()
+            local active = look.active()
+            look.dict.unload(d)
+            local ok, cleaned, err = pcall(require("dictpack").remove, pack, books)
+            if not ok then
+                print("[dictionary] " .. tostring(cleaned))
+                app.toast("Couldn't remove " .. pack.name, 3)
+                return
+            end
+            active[pack.name] = nil
+            local remaining = look.scan(true)
+            look.save_active(active)
+            menu.sel, menu.top = #remaining + 1, nil   -- back to Get More Dictionaries
+            if cleaned then
+                app.toast(pack.name .. " removed", 3)
+            else
+                print("[dictionary] " .. tostring(err))
+                app.toast(pack.name .. " removed, but some files couldn't be deleted", 3)
+            end
+        end,
+    })
+end
+
 function look.get_more()
-    local installed, options = {}, {}
-    for _, d in ipairs(look.scan()) do installed[d.name] = true end
-    for _, pack in ipairs(require("dictpack").catalog) do
-        if not installed[pack.name] then
+    local installed, by_base, options = {}, {}, {}
+    local books = Store.book_dirs()[1]
+    local packs = require("dictpack")
+    for _, d in ipairs(look.scan()) do
+        installed[d.name], by_base[d.base] = true, d
+    end
+    for _, pack in ipairs(packs.catalog) do
+        local d = books and by_base[packs.directory(pack, books) .. "/" .. pack.stem]
+        if d then
+            options[#options + 1] = { pack.name .. " — Remove", function() look.remove(pack, d, books) end }
+        elseif not installed[pack.name] then
             options[#options + 1] = { pack.name .. " — Download", function() look.download(pack) end }
         end
     end
@@ -6689,8 +6735,7 @@ function look.draw_panel(side)
     local top = text_top()
     love.graphics.setFont(ui.small)
     color(th.dim)
-    local r = look.results[1]
-    love.graphics.print(r and r.dict or "Dictionary", ox, top - 6)
+    love.graphics.print(look.source() or "Dictionary", ox, top - 6)
     love.graphics.setLineWidth(1)
     love.graphics.line(ox, top + 30, ox + w, top + 30)
     local pages

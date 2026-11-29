@@ -16,27 +16,44 @@ M.catalog = {
     },
 }
 
+function M.directory(pack, books)
+    return books .. "/Dictionaries/" .. pack.folder
+end
+
+local function pack_files(pack, dir)
+    local allowed = { LICENSE = true, ATTRIBUTION = true }
+    for _, suffix in ipairs({ ".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".syn" }) do
+        allowed[pack.stem .. suffix] = true
+    end
+    local files = require("sysfs").ls(dir, true)
+    for _, name in ipairs(files) do
+        assert(allowed[name], "unexpected file in dictionary folder: " .. name)
+    end
+    return files
+end
+
+local function clear_stage(pack, stage)
+    if not require("android").is_dir(stage) then return end
+    for _, name in ipairs(pack_files(pack, stage)) do
+        assert(os.remove(stage .. "/" .. name))
+    end
+    assert(os.remove(stage))
+end
+
 function M.install(pack, archive, books)
     assert(require("updater").verify(archive, pack.sha256), "dictionary checksum mismatch")
     local Android = require("android")
     local root = books .. "/Dictionaries"
-    local dest, stage = root .. "/" .. pack.folder, books .. "/." .. pack.folder .. ".part"
+    local dest, stage = M.directory(pack, books), books .. "/." .. pack.folder .. ".part"
     assert(not Android.is_dir(dest), "dictionary already installed")
+    clear_stage(pack, stage)
     Android.mkdir(root)
-    Android.mkdir(stage)
 
     local z = assert(require("zip").open(archive))
     local prefix = (pack.archive_dir or pack.stem) .. "/"
     local files = { pack.stem .. ".ifo", "LICENSE", "ATTRIBUTION" }
-    local function clean_stage()
-        for _, suffix in ipairs({ ".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".syn" }) do
-            os.remove(stage .. "/" .. pack.stem .. suffix)
-        end
-        os.remove(stage .. "/LICENSE")
-        os.remove(stage .. "/ATTRIBUTION")
-    end
     local ok, err = pcall(function()
-        clean_stage()   -- a previous run may have stopped before the directory was moved
+        Android.mkdir(stage)
         local index = z.entries[prefix .. pack.stem .. ".idx"] and ".idx" or ".idx.gz"
         local definitions = z.entries[prefix .. pack.stem .. ".dict.dz"] and ".dict.dz" or ".dict"
         files[#files + 1] = pack.stem .. index
@@ -61,10 +78,18 @@ function M.install(pack, archive, books)
     end)
     z:close()
     if not ok then
-        clean_stage()
-        os.remove(stage)
+        pcall(clear_stage, pack, stage)
         error(err, 0)
     end
+end
+
+function M.remove(pack, books)
+    local dest, stage = M.directory(pack, books), books .. "/." .. pack.folder .. ".part"
+    pack_files(pack, dest)
+    clear_stage(pack, stage)
+    -- Move the whole dictionary out of the scanner's path before deleting any file.
+    assert(os.rename(dest, stage))
+    return pcall(clear_stage, pack, stage)
 end
 
 return M

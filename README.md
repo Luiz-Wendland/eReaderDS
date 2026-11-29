@@ -817,7 +817,9 @@ or Spanish over Wi-Fi. Tick the dictionaries you want to consult; you can use
 one, several, or none. Only ticked dictionaries are consulted, and definitions
 work offline once installed. The downloadable dictionaries are from
 [koreader-dicts](https://github.com/DanielGregorini/koreader-dicts); each download
-includes its license and attribution.
+includes its license and attribution. **Get More Dictionaries** can also
+remove its own downloads. When more than one dictionary has a result, each
+entry shows which dictionary it came from.
 
 You can also copy **StarDict** dictionaries
 (the files KOReader uses: `.ifo`, `.idx`, `.dict` or `.dict.dz`, and `.syn`
