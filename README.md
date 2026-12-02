@@ -1,5 +1,7 @@
 # eReaderDS for the RG DS Plus
 
+This repository is a fork of [casualducko/eReaderDS](https://github.com/casualducko/eReaderDS). The original author's documentation follows. Official downloads and support remain with the upstream project.
+
 Hey guys, I'm casualducko. I've been coding since the late 90's and I absolutely
 love it. I like to think that I know my stuff, but I don't know everything. With
 that being said, I have gladly been using Claude Code to help me bring this idea
